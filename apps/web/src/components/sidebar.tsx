@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
 import { createClient } from "@/lib/supabase/client";
-import { ChevronDown, Menu, X } from "lucide-react";
+import { ChevronDown, Menu, Search, X } from "lucide-react";
 import { MENU_EN_VIVO, MENU_FIDELIZACION, MENU_PRINCIPAL, MENU_PRONTO, type ItemMenu } from "@/lib/menu";
 import { esSocio, tieneModulo, type Acceso } from "@/lib/modulos";
 import { Logo } from "./ui";
@@ -26,6 +26,7 @@ export function Sidebar({ acceso, email, ultimoSync, sociedad, sociedades, vista
   const sp = useSearchParams();
   const router = useRouter();
   const [abierto, setAbierto] = useState(false);
+  const [buscar, setBuscar] = useState("");
   const [cambiando, start] = useTransition();
   // Dos grupos: empieza abierto el de la pantalla en la que se está; cada uno se pliega con su título.
   const enFide = path.startsWith("/fidelizacion");
@@ -118,6 +119,31 @@ export function Sidebar({ acceso, email, ultimoSync, sociedad, sociedades, vista
           En vivo
         </Link>}
       </div>
+      {tieneModulo(acceso, "guias") && (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            const t = buscar.trim();
+            if (t.length < 3) return;
+            setAbierto(false);
+            router.push(`/buscar?q=${encodeURIComponent(t)}`);
+          }}
+          className="px-3 pb-3"
+        >
+          <div className="relative">
+            <Search size={15} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-muted" aria-hidden />
+            <input
+              value={buscar}
+              onChange={(e) => setBuscar(e.target.value)}
+              type="search"
+              enterKeyHint="search"
+              placeholder="Buscar cliente, guía, teléfono…"
+              aria-label="Buscar cliente por guía, teléfono, nombre o documento"
+              className="w-full rounded-xl border border-line bg-tint/[0.04] py-2 pl-8 pr-3 text-sm text-text placeholder:text-muted/70 focus:border-blue focus:outline-none"
+            />
+          </div>
+        </form>
+      )}
       <nav className="flex-1 overflow-y-auto px-2 space-y-5">
         {dosGrupos ? (
           <div className="space-y-2">
