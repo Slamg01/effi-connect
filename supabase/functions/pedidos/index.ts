@@ -274,8 +274,11 @@ async function crear(effi: Effi, cuenta: string, usuario: string | null, b: Json
 }
 
 async function consultar(effi: Effi, desde: string, hasta: string) {
-  const ord = await effi.todo('orden_v', { desde, hasta, vigente: 1, est_facturacion: 1 });
-  const rem = await effi.todo('remision_v', { desde, hasta, vigente: 1 });
+  // Effi toma `hasta=AAAA-MM-DD` como las 00:00 de ese día: para incluir los pedidos de la fecha
+  // final completa (los de hoy), se pide hasta el día siguiente (igual que hace el Agente).
+  const finDia = new Date(Date.parse(`${hasta}T00:00:00Z`) + 864e5).toISOString().slice(0, 10);
+  const ord = await effi.todo('orden_v', { desde, hasta: finDia, vigente: 1, est_facturacion: 1 });
+  const rem = await effi.todo('remision_v', { desde, hasta: finDia, vigente: 1 });
   // Guías desde 60 días atrás (o desde el inicio del periodo): de ahí sale también el cotizador.
   const atras = new Date(Date.now() - 60 * 864e5).toISOString().slice(0, 10);
   const gui = await effi.todo('guia_transporte', { desde: desde < atras ? desde : atras, vigente: 1 });
