@@ -41,7 +41,9 @@ export function pago(p: Pedido): Pago {
   if (t === "success") return "Ya pagó";
   if (t === "pending") return p.tipo === "orden" ? "Pago pendiente en la tienda" : p.pdte > 0.005 ? "Paga al recibir" : "Ya pagó";
   if (p.tipo === "remision") return p.pdte > 0.005 ? "Paga al recibir" : "Ya pagó";
-  return /contra|credito|crédito/i.test(p.forma) ? "Paga al recibir" : /contado/i.test(p.forma) ? "Ya pagó" : "Por definir";
+  // En una orden la forma de pago es un plazo (p. ej. "Contado a 1 día"), no prueba de que el cliente
+  // haya pagado: sin pago exitoso en la tienda en línea, la orden aún está por cobrar.
+  return "Paga al recibir";
 }
 
 export type Fila = Pedido & { clave: string; etapa: Etapa; pago: Pago; documento: string; contenido: string };
