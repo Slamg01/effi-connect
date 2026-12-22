@@ -302,7 +302,9 @@ async function consultar(effi: Effi, desde: string, hasta: string, offsetMin: nu
   // después) y luego se deja solo lo que, en hora local, cae dentro del rango que pidió el usuario.
   const desdeAmplio = soloFecha(Date.parse(`${desde}T00:00:00Z`) - DIA_MS);
   const hastaAmplio = soloFecha(Date.parse(`${hasta}T00:00:00Z`) + 2 * DIA_MS);
-  const ord = await effi.todo('orden_v', { desde: desdeAmplio, hasta: hastaAmplio, vigente: 1, est_facturacion: 1 });
+  // Todas las órdenes de la ventana (vigentes y anuladas, con y sin remisión): de aquí sale tanto lo que falta por
+  // enviar como la hora en que el cliente hizo cada orden, que también se le pone a su remisión.
+  const ord = await effi.todo('orden_v', { desde: desdeAmplio, hasta: hastaAmplio });
   const rem = await effi.todo('remision_v', { desde: desdeAmplio, hasta: hastaAmplio, vigente: 1 });
   // Guías desde 60 días atrás (o desde el inicio del periodo): de ahí sale también el cotizador.
   const atras = new Date(Date.now() - 60 * DIA_MS).toISOString().slice(0, 10);
@@ -312,11 +314,22 @@ async function consultar(effi: Effi, desde: string, hasta: string, offsetMin: nu
     guias.set(`g-${g.sucursal}-${g.id}`, g);
     if (g.id_ref != null) guias.set(`${g.t_trans_ref}-${g.sucursal_ref}-${g.id_ref}`, g);
   }
+  // Hora en que el cliente hizo la orden, por remisión: así cada pedido se muestra y se ordena por el momento del
+  // pedido (como en la lista de órdenes de Effi) y no por el momento, posterior, en que se creó la remisión.
+  const fechaOrden = new Map<string, string>();
+  for (const o of ord.filas) {
+    if (o.id_remision_v != null) fechaOrden.set(`${o.sucursal_remision_v ?? o.sucursal}-${o.id_remision_v}`, aLocal(o.fecha_trans, offsetMin));
+  }
   const todos = [
-    ...ord.filas.filter((o) => o.id_remision_v == null && o.id_factura_v == null).map((o) => pedido('orden', o, offsetMin)),
-    ...rem.filas.map((r) => conGuia(pedido('remision', r, offsetMin), (r.id_guia_transporte != null ? guias.get(`g-${r.sucursal_guia_transporte}-${r.id_guia_transporte}`) : undefined) ?? guias.get(`4-${r.sucursal}-${r.id}`))),
+    ...ord.filas.filter((o) => String(o.vigente) !== '0' && o.id_remision_v == null && o.id_factura_v == null).map((o) => pedido('orden', o, offsetMin)),
+    ...rem.filas.map((r) => {
+      const p = conGuia(pedido('remision', r, offsetMin), (r.id_guia_transporte != null ? guias.get(`g-${r.sucursal_guia_transporte}-${r.id_guia_transporte}`) : undefined) ?? guias.get(`4-${r.sucursal}-${r.id}`));
+      const fo = fechaOrden.get(`${r.sucursal}-${r.id}`);
+      if (fo) p.fecha = fo;
+      return p;
+    }),
   ];
-  // Se queda solo con los pedidos cuyo día local (ya convertido en `fecha`) está dentro del rango pedido.
+  // Se queda solo con los pedidos cuyo día local (ya en `fecha`, la de la orden) está dentro del rango pedido.
   const pedidos = todos.filter((p) => { const d = p.fecha.slice(0, 10); return d >= desde && d <= hasta; });
   const avisos: string[] = [];
   if (ord.negado) avisos.push('La API key no tiene permiso para consultar órdenes de venta: no se ven los pedidos por remisionar.');
