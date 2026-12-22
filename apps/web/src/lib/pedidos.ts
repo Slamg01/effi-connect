@@ -59,7 +59,7 @@ export type Filtros = {
   q: string; documento: string; producto: string; cliente: string; ciudad: string; estado: string; pago: "" | Pago; transportadora: string; canal: string;
   desde: string; hasta: string; min: string; max: string;
 };
-export const SIN_FILTROS: Filtros = { etapa: "enviar", q: "", documento: "", producto: "", cliente: "", ciudad: "", estado: "", pago: "", transportadora: "", canal: "", desde: "", hasta: "", min: "", max: "" };
+export const SIN_FILTROS: Filtros = { etapa: "", q: "", documento: "", producto: "", cliente: "", ciudad: "", estado: "", pago: "", transportadora: "", canal: "", desde: "", hasta: "", min: "", max: "" };
 export const SIN_ESTADO = "Sin estado";
 
 export function filtrar(filas: Fila[], x: Filtros): Fila[] {

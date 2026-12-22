@@ -37,9 +37,9 @@ describe('pedidos', () => {
     expect(de('3').contenido).toBe('2 × Crema');
     expect(contar(filas)).toEqual({ remisionar: 2, guia: 1, generada: 0, transito: 1, novedad: 0, finalizada: 1 });
   });
-  it('por defecto muestra lo que falta por enviar; los filtros acotan', () => {
+  it('por defecto muestra todos los pedidos; los filtros acotan', () => {
     const ids = (x: Partial<typeof SIN_FILTROS>) => filtrar(filas, { ...SIN_FILTROS, etapa: '', ...x }).map((f) => f.id).sort();
-    expect(filtrar(filas, SIN_FILTROS).map((f) => f.id).sort()).toEqual(['1', '2', '3']);
+    expect(filtrar(filas, SIN_FILTROS).map((f) => f.id).sort()).toEqual(['1', '2', '3', '4', '5']);
     expect(ids({})).toHaveLength(5);
     expect(ids({ etapa: 'finalizada' })).toEqual(['5']);
     expect(ids({ cliente: 'jose perez' })).toEqual(['1']);

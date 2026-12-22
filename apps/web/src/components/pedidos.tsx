@@ -122,9 +122,12 @@ export function Pedidos({ cuentas }: { cuentas: { slug: string; nombre: string }
       {datos && filas.length > 0 && (
         <>
           <nav className="mb-3 flex gap-2 overflow-x-auto" aria-label="Etapas del pedido">
-            {pestana("enviar", "Por enviar", POR_ENVIAR.reduce((a, e) => a + n[e], 0), "Órdenes sin remisión y remisiones sin guía")}
-            {ETAPAS.map((e) => pestana(e.id, e.nombre, n[e.id], e.detalle))}
-            {pestana("", "Todos", filas.length, "Todos los pedidos del periodo")}
+            {(["", "guia", "enviar", "remisionar", "generada", "transito", "novedad", "finalizada"] as const).map((id) => {
+              if (id === "") return pestana("", "Todos", filas.length, "Todos los pedidos del periodo");
+              if (id === "enviar") return pestana("enviar", "Por enviar", POR_ENVIAR.reduce((a, e) => a + n[e], 0), "Órdenes sin remisión y remisiones sin guía");
+              const e = ETAPAS.find((x) => x.id === id)!;
+              return pestana(e.id, e.nombre, n[e.id], e.detalle);
+            })}
           </nav>
           <section className="card mb-4 flex flex-wrap items-center gap-3 p-3">
             <input type="search" value={filtros.q} onChange={(e) => poner("q", e.target.value)} placeholder="Buscar cliente, teléfono, guía, ciudad o producto" aria-label="Buscar" className={`${CAMPO} w-full sm:w-80`} />
