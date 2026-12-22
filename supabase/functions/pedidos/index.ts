@@ -44,6 +44,29 @@ async function rpc(fn: string, body: unknown, token = SERVICE_KEY, apikey = SERV
   return text ? JSON.parse(text) : null;
 }
 
+// Minutos que hay que sumarle al UTC para llegar a la hora del país (Colombia: -300). Effi guarda y filtra
+// las fechas en UTC, pero el usuario elige y ve fechas en la hora de su empresa.
+async function cuentaOffset(slug: string): Promise<number> {
+  try {
+    const res = await fetch(`${SUPABASE_URL}/rest/v1/effi_accounts?slug=eq.${encodeURIComponent(slug)}&select=tz_offset_min`, {
+      headers: { apikey: SERVICE_KEY, Authorization: `Bearer ${SERVICE_KEY}` },
+    });
+    const arr = await res.json().catch(() => []);
+    const v = Array.isArray(arr) && arr[0] ? Number(arr[0].tz_offset_min) : 0;
+    return Number.isFinite(v) ? v : 0;
+  } catch { return 0; }
+}
+const DIA_MS = 864e5;
+const soloFecha = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+/** Una fecha de Effi (UTC, "AAAA-MM-DD HH:MM:SS") a la hora del país, como "AAAA-MM-DD HH:MM". */
+const aLocal = (f: unknown, offsetMin: number) => {
+  const s = (f == null ? '' : String(f).trim());
+  if (!s) return '';
+  const ms = Date.parse(`${s.replace(' ', 'T')}Z`);
+  if (Number.isNaN(ms)) return s.slice(0, 16);
+  return new Date(ms + offsetMin * 60000).toISOString().slice(0, 16).replace('T', ' ');
+};
+
 class Effi {
   private ultima = 0;
   constructor(private key: string) {}
@@ -101,10 +124,10 @@ const productos = (r: Json) => (Array.isArray(r.lista_detalles) ? r.lista_detall
   .map((d: Json) => ({ nombre: txt(d.descripcion) || `Artículo ${txt(d.articulo)}`, cantidad: num(d.cantidad) || 1 }))
   .filter((p: { nombre: string }) => p.nombre).slice(0, 30);
 
-function pedido(tipo: 'orden' | 'remision', r: Json) {
+function pedido(tipo: 'orden' | 'remision', r: Json, offsetMin: number) {
   const formas = (Array.isArray(r.lista_formas_pago) ? r.lista_formas_pago : []).map((f: Json) => txt(f.tipo_forma_pago)).filter(Boolean);
   return {
-    tipo, sucursal: String(r.sucursal), id: String(r.id), numero: String(r.id_transaccion ?? r.id), fecha: txt(r.fecha_trans).slice(0, 16),
+    tipo, sucursal: String(r.sucursal), id: String(r.id), numero: String(r.id_transaccion ?? r.id), fecha: aLocal(r.fecha_trans, offsetMin),
     cliente: txt(r.nombre_cliente), telefono: uno(r, 'celular_cliente', 'telefono_cliente', 'telefonos_cliente', 'celular', 'telefono'),
     ciudad: uno(r, 'nombre_ciudad_cliente', 'nombre_ciudad'), depto: uno(r, 'nombre_provincia_cliente', 'nombre_provincia'),
     direccion: uno(r, 'direccion_cliente', 'direccion'),
@@ -273,24 +296,28 @@ async function crear(effi: Effi, cuenta: string, usuario: string | null, b: Json
   return fin(true, `Guía creada${res.guia ? ` ${res.guia}` : ''}`, { remision: res.remision, guia: res.guia, flete: res.flete });
 }
 
-async function consultar(effi: Effi, desde: string, hasta: string) {
-  // Effi toma `hasta=AAAA-MM-DD` como las 00:00 de ese día: para incluir los pedidos de la fecha
-  // final completa (los de hoy), se pide hasta el día siguiente (igual que hace el Agente).
-  const finDia = new Date(Date.parse(`${hasta}T00:00:00Z`) + 864e5).toISOString().slice(0, 10);
-  const ord = await effi.todo('orden_v', { desde, hasta: finDia, vigente: 1, est_facturacion: 1 });
-  const rem = await effi.todo('remision_v', { desde, hasta: finDia, vigente: 1 });
+async function consultar(effi: Effi, desde: string, hasta: string, offsetMin: number) {
+  // Effi guarda y filtra fecha_trans en UTC, pero el usuario elige fechas en la hora del país. Un pedido de la
+  // tarde/noche local cae en el día siguiente en UTC, así que se pide una ventana más amplia (un día antes y dos
+  // después) y luego se deja solo lo que, en hora local, cae dentro del rango que pidió el usuario.
+  const desdeAmplio = soloFecha(Date.parse(`${desde}T00:00:00Z`) - DIA_MS);
+  const hastaAmplio = soloFecha(Date.parse(`${hasta}T00:00:00Z`) + 2 * DIA_MS);
+  const ord = await effi.todo('orden_v', { desde: desdeAmplio, hasta: hastaAmplio, vigente: 1, est_facturacion: 1 });
+  const rem = await effi.todo('remision_v', { desde: desdeAmplio, hasta: hastaAmplio, vigente: 1 });
   // Guías desde 60 días atrás (o desde el inicio del periodo): de ahí sale también el cotizador.
-  const atras = new Date(Date.now() - 60 * 864e5).toISOString().slice(0, 10);
-  const gui = await effi.todo('guia_transporte', { desde: desde < atras ? desde : atras, vigente: 1 });
+  const atras = new Date(Date.now() - 60 * DIA_MS).toISOString().slice(0, 10);
+  const gui = await effi.todo('guia_transporte', { desde: desdeAmplio < atras ? desdeAmplio : atras, vigente: 1 });
   const guias = new Map<string, Json>();
   for (const g of gui.filas) {
     guias.set(`g-${g.sucursal}-${g.id}`, g);
     if (g.id_ref != null) guias.set(`${g.t_trans_ref}-${g.sucursal_ref}-${g.id_ref}`, g);
   }
-  const pedidos = [
-    ...ord.filas.filter((o) => o.id_remision_v == null && o.id_factura_v == null).map((o) => pedido('orden', o)),
-    ...rem.filas.map((r) => conGuia(pedido('remision', r), (r.id_guia_transporte != null ? guias.get(`g-${r.sucursal_guia_transporte}-${r.id_guia_transporte}`) : undefined) ?? guias.get(`4-${r.sucursal}-${r.id}`))),
+  const todos = [
+    ...ord.filas.filter((o) => o.id_remision_v == null && o.id_factura_v == null).map((o) => pedido('orden', o, offsetMin)),
+    ...rem.filas.map((r) => conGuia(pedido('remision', r, offsetMin), (r.id_guia_transporte != null ? guias.get(`g-${r.sucursal_guia_transporte}-${r.id_guia_transporte}`) : undefined) ?? guias.get(`4-${r.sucursal}-${r.id}`))),
   ];
+  // Se queda solo con los pedidos cuyo día local (ya convertido en `fecha`) está dentro del rango pedido.
+  const pedidos = todos.filter((p) => { const d = p.fecha.slice(0, 10); return d >= desde && d <= hasta; });
   const avisos: string[] = [];
   if (ord.negado) avisos.push('La API key no tiene permiso para consultar órdenes de venta: no se ven los pedidos por remisionar.');
   if (rem.negado) avisos.push('La API key no tiene permiso para consultar remisiones de venta.');
@@ -321,7 +348,8 @@ Deno.serve(async (req) => {
     }
     if (b.accion !== 'consultar') return json(400, { ok: false, mensaje: 'Acción no válida.' });
     if (!FECHA.test(String(b.desde)) || !FECHA.test(String(b.hasta))) return json(400, { ok: false, mensaje: 'Fechas no válidas.' });
-    return json(200, await consultar(new Effi(key), b.desde, b.hasta));
+    const offsetMin = await cuentaOffset(String(b.cuenta));
+    return json(200, await consultar(new Effi(key), b.desde, b.hasta, offsetMin));
   } catch (e) {
     console.error('pedidos', e);
     return json(500, { ok: false, mensaje: String(e instanceof Error ? e.message : e).slice(0, 300) });
